@@ -1,0 +1,23 @@
+# Dependabot keeps Gemfile.lock current with a weekly version update: every gem,
+# including indirect ones, is moved to its latest allowed version in a single
+# pull request. Security fixes arrive this way too, so Dependabot alerts (and
+# their emails) can stay off on this repository. The "Site build check"
+# workflow (.github/workflows/site-build-check.yml) tests and merges the
+# pull request.
+#
+# github-pages is held back because a new version changes the rendered HTML.
+# GitHub Pages builds the live site with its own pinned version anyway.
+# Update it by hand when you mean to.
+version: 2
+updates:
+  - package-ecosystem: bundler
+    directory: "/"
+    schedule:
+      interval: weekly
+    allow:
+      - dependency-type: all
+    ignore:
+      - dependency-name: github-pages
+    groups:
+      gems:
+        patterns: ["*"]
