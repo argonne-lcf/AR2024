@@ -1,15 +1,23 @@
-# Dependabot opens pull requests for security fixes only: version updates are
-# switched off with open-pull-requests-limit: 0. Fixes available at the same
-# time are grouped into one pull request. The "Site build check" workflow
-# (.github/workflows/site-build-check.yml) tests and merges them.
+# Dependabot keeps Gemfile.lock current with a weekly version update: every gem,
+# including indirect ones, is moved to its latest allowed version in a single
+# pull request. Security fixes arrive this way too, so Dependabot alerts (and
+# their emails) can stay off on this repository. The "Site build check"
+# workflow (.github/workflows/site-build-check.yml) tests and merges the
+# pull request.
+#
+# github-pages is held back because a new version changes the rendered HTML.
+# GitHub Pages builds the live site with its own pinned version anyway.
+# Update it by hand when you mean to.
 version: 2
 updates:
   - package-ecosystem: bundler
     directory: "/"
     schedule:
-      interval: daily
-    open-pull-requests-limit: 0
+      interval: weekly
+    allow:
+      - dependency-type: all
+    ignore:
+      - dependency-name: github-pages
     groups:
-      security-fixes:
-        applies-to: security-updates
+      gems:
         patterns: ["*"]

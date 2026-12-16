@@ -1,6 +1,6 @@
 # Builds the site for every pull request to main.
 #
-# For Dependabot security-fix pull requests it also:
+# For Dependabot pull requests it also:
 #   1. checks the update touches only Gemfile / Gemfile.lock,
 #   2. builds main as well and checks the rendered site is byte-identical,
 #   3. merges the pull request.
@@ -138,4 +138,4 @@ jobs:
           PR_URL: ${{ github.event.pull_request.html_url }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          gh pr comment "$PR_URL" --body "@$MAINTAINER This security update was not merged automatically: the build check or the merge failed. Run log: $RUN_URL"
+          gh pr comment "$PR_URL" --body "@$MAINTAINER This dependency update was not merged automatically: the build check or the merge failed. Run log: $RUN_URL"
