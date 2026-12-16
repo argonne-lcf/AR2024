@@ -1,0 +1,141 @@
+# Builds the site for every pull request to main.
+#
+# For Dependabot security-fix pull requests it also:
+#   1. checks the update touches only Gemfile / Gemfile.lock,
+#   2. builds main as well and checks the rendered site is byte-identical,
+#   3. merges the pull request.
+# If any of that fails, it comments on the pull request and @mentions MAINTAINER.
+#
+# Why identical output is the right test: GitHub Pages ("deploy from a branch")
+# builds the live site with its own pinned github-pages gem and does not use
+# this repository's Gemfile.lock, so a lockfile update cannot change the
+# published site. It can only break local builds, which this catches.
+name: Site build check
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-build-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # GitHub username to notify when an automatic update fails.
+  MAINTAINER: sbx-bnagle
+  LANG: C.UTF-8
+  LC_ALL: C.UTF-8
+  JEKYLL_ENV: production
+  PAGES_REPO_NWO: ${{ github.repository }}
+  IS_DEPENDABOT: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      JEKYLL_GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: head
+          persist-credentials: false
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "3.3"
+          working-directory: head
+
+      - name: Check Dependabot changed only Gemfile and Gemfile.lock
+        if: env.IS_DEPENDABOT == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          other=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --jq '.[].filename' \
+            | grep -vxE 'Gemfile|Gemfile\.lock' || true)
+          if [ -n "$other" ]; then
+            echo "::error::This update changes files other than Gemfile and Gemfile.lock:"
+            echo "$other"
+            exit 1
+          fi
+
+      - name: Build pull request
+        run: |
+          # A fixed site.time makes two builds of the same content byte-identical.
+          printf 'time: 2000-01-01 00:00:00 +0000\n' > "$RUNNER_TEMP/fixed-time.yml"
+          cd head
+          bundle config set --local path "$RUNNER_TEMP/bundle"
+          bundle install --jobs 4 --retry 3
+          bundle exec jekyll build --config "_config.yml,$RUNNER_TEMP/fixed-time.yml" \
+            --destination "$RUNNER_TEMP/site-head"
+
+      - name: Check out main
+        if: env.IS_DEPENDABOT == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+
+      - name: Build main
+        if: env.IS_DEPENDABOT == 'true'
+        run: |
+          cd base
+          bundle config set --local path "$RUNNER_TEMP/bundle"
+          bundle install --jobs 4 --retry 3
+          bundle exec jekyll build --config "_config.yml,$RUNNER_TEMP/fixed-time.yml" \
+            --destination "$RUNNER_TEMP/site-base"
+
+      - name: Compare rendered sites
+        if: env.IS_DEPENDABOT == 'true'
+        run: |
+          if diff -r -q "$RUNNER_TEMP/site-base" "$RUNNER_TEMP/site-head"; then
+            echo "The rendered site is identical before and after the update."
+          else
+            echo "::error::The update changed the rendered site. First 200 lines of the difference:"
+            diff -r -u "$RUNNER_TEMP/site-base" "$RUNNER_TEMP/site-head" | head -n 200
+            exit 1
+          fi
+
+  merge:
+    needs: build
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Merge the update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # --match-head-commit: merge only the exact commit that was tested.
+        run: gh pr merge "$PR_URL" --merge --match-head-commit "$HEAD_SHA"
+
+  notify:
+    needs: [build, merge]
+    if: failure() && github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Comment on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh pr comment "$PR_URL" --body "@$MAINTAINER This security update was not merged automatically: the build check or the merge failed. Run log: $RUN_URL"

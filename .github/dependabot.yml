@@ -1,0 +1,15 @@
+# Dependabot opens pull requests for security fixes only: version updates are
+# switched off with open-pull-requests-limit: 0. Fixes available at the same
+# time are grouped into one pull request. The "Site build check" workflow
+# (.github/workflows/site-build-check.yml) tests and merges them.
+version: 2
+updates:
+  - package-ecosystem: bundler
+    directory: "/"
+    schedule:
+      interval: daily
+    open-pull-requests-limit: 0
+    groups:
+      security-fixes:
+        applies-to: security-updates
+        patterns: ["*"]
